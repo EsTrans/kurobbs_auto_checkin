@@ -1,3 +1,5 @@
+import base64
+import json
 import os
 import sys
 from datetime import datetime
@@ -43,7 +45,7 @@ class KurobbsClient:
                 "countrycode": "CN",
                 "ip": "10.0.2.233",
                 "model": "2211133C",
-                "source": "android",
+                "source": self._token_source(),
                 "lang": "zh-Hans",
                 "version": "1.0.9",
                 "versioncode": "1090",
@@ -55,6 +57,19 @@ class KurobbsClient:
         )
         self.result: Dict[str, str] = {}
         self.exceptions: List[Exception] = []
+
+    def _token_source(self) -> str:
+        """Read source from JWT payload (android/h5/etc), fallback to android."""
+        try:
+            payload = self.token.split(".")[1]
+            payload += "=" * (-len(payload) % 4)
+            data = json.loads(base64.urlsafe_b64decode(payload))
+            source = data.get("source")
+            if source:
+                return str(source)
+        except Exception:  # noqa: BLE001
+            pass
+        return "android"
 
     def _post(self, url: str, data: Dict[str, Any]) -> Response:
         """Make a POST request to the specified URL with the given data."""
@@ -92,7 +107,7 @@ class KurobbsClient:
             raise KurobbsClientException("User game list is missing in response.")
         return res.data
 
-    def checkin(self) -> Response:
+    def checkin(self) -> Optional[Response]:
         """Perform the check-in operation."""
         mine_info = self.get_mine_info()
         user_game_list = self.get_user_game_list(user_id=mine_info.get("mine", {}).get("userId", 0))
@@ -102,7 +117,8 @@ class KurobbsClient:
 
         role_list = user_game_list.get("defaultRoleList") or []
         if not role_list:
-            raise KurobbsClientException("No default role found for the user.")
+            logger.info("未找到默认角色，跳过奖励签到")
+            return None
         role_info = role_list[0]
 
         data = {
@@ -121,13 +137,15 @@ class KurobbsClient:
     def _process_sign_action(
         self,
         action_name: str,
-        action_method: Callable[[], Response],
+        action_method: Callable[[], Optional[Response]],
         success_message: str,
         failure_message: str,
     ):
         """Handle the common logic for sign-in actions."""
         resp = action_method()
-        if resp.success:
+        if resp is None:
+            return
+        if resp.success or resp.code == 1511:
             self.result[action_name] = success_message
             logger.info("{} -> {}", action_name, success_message)
         else:
