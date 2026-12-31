@@ -39,7 +39,7 @@ class NotificationService:
 
         url = f"https://qmsg.zendee.cn/v3/send/{self.settings.qmsg_key}"
         try:
-            response = requests.post(url, data={"msg": f"{title}\n{message}"}, timeout=10)
+            response = requests.post(url, data={"msg": message}, timeout=10)
             result = response.json()
             if result.get("success"):
                 logger.debug("Sent Qmsg notification: {}", result)
