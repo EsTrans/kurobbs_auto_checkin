@@ -1,4 +1,3 @@
-
 import requests
 from loguru import logger
 from serverchan_sdk import sc_send
@@ -16,6 +15,7 @@ class NotificationService:
         title = "库街区自动签到任务"
         delivered = [
             self._send_bark(title, message),
+            self._send_qmsg(title, message),
             self._send_server3(title, message),
         ]
         if not any(delivered):
@@ -31,6 +31,22 @@ class NotificationService:
             logger.debug("Sent Bark notification, status={}", response.status_code)
         except requests.RequestException as exc:
             logger.warning("Failed to push Bark notification: {}", exc)
+        return True
+
+    def _send_qmsg(self, title: str, message: str) -> bool:
+        if not self.settings.qmsg_key:
+            return False
+
+        url = f"https://qmsg.zendee.cn/v3/send/{self.settings.qmsg_key}"
+        try:
+            response = requests.post(url, data={"msg": f"{title}\n{message}"}, timeout=10)
+            result = response.json()
+            if result.get("success"):
+                logger.debug("Sent Qmsg notification: {}", result)
+            else:
+                logger.warning("Failed to push Qmsg notification: {}", result.get("message") or result)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to push Qmsg notification: {}", exc)
         return True
 
     def _send_server3(self, title: str, message: str) -> bool:
