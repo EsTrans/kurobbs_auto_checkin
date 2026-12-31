@@ -137,33 +137,39 @@ class KurobbsClient:
     def _process_sign_action(
         self,
         action_name: str,
+        display_name: str,
         action_method: Callable[[], Optional[Response]],
-        success_message: str,
         failure_message: str,
     ):
         """Handle the common logic for sign-in actions."""
         resp = action_method()
         if resp is None:
             return
-        if resp.success or resp.code == 1511:
-            self.result[action_name] = success_message
-            logger.info("{} -> {}", action_name, success_message)
+        if resp.success:
+            line = f"✅ {display_name}: 成功"
+            logger.info("{} -> 成功", action_name)
+        elif resp.code == 1511:
+            line = f"✅ {display_name}: 已签"
+            logger.info("{} -> 已签", action_name)
         else:
+            line = f"❌ {display_name}: 失败 ({resp.msg})"
+            logger.info("{} -> {}", action_name, line)
             self.exceptions.append(KurobbsClientException(f"{failure_message}, {resp.msg}"))
+        self.result[action_name] = line
 
     def start(self):
         """Start the sign-in process."""
         self._process_sign_action(
             action_name="checkin",
+            display_name="奖励签到",
             action_method=self.checkin,
-            success_message="签到奖励签到成功",
             failure_message="签到奖励签到失败",
         )
 
         self._process_sign_action(
             action_name="sign_in",
+            display_name="社区签到",
             action_method=self.sign_in,
-            success_message="社区签到成功",
             failure_message="社区签到失败",
         )
 
@@ -171,7 +177,12 @@ class KurobbsClient:
 
     @property
     def msg(self) -> str:
-        return ", ".join(self.result.values()) + "!" if self.result else ""
+        if not self.result:
+            return ""
+        today = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d")
+        lines = [f"📅 库街区签到姬 {today}", ""]
+        lines.extend(self.result.values())
+        return "\n".join(lines)
 
     def _log(self):
         """Log the results and raise exceptions if any."""
@@ -202,6 +213,7 @@ def main():
 
     notifier = NotificationService(settings)
 
+    kurobbs = None
     try:
         kurobbs = KurobbsClient(settings.token)
         kurobbs.start()
@@ -209,7 +221,10 @@ def main():
             notifier.send(kurobbs.msg)
     except KurobbsClientException as e:
         logger.error(str(e))
-        notifier.send(str(e))
+        if kurobbs is not None and kurobbs.msg:
+            notifier.send(kurobbs.msg)
+        else:
+            notifier.send(str(e))
         sys.exit(1)
     except Exception as e:  # noqa: BLE001
         logger.exception("An unexpected error occurred: {}", e)
